@@ -107,6 +107,13 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Restore Fallback Signing Cache
+        if: steps.version.outputs.should_release == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.halo-ci-keystore
+          key: halo-fallback-keystore-v1
+
       - name: Prepare Keystores
         if: steps.version.outputs.should_release == 'true'
         id: keystore
@@ -118,18 +125,36 @@ jobs:
         run: |
           if [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "${{ github.workspace }}/my-upload-key.jks"
             echo "mode=custom" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD secrets not configured; using persistent repository keystore so releases remain upgradeable."
-            cp debug.keystore "${{ github.workspace }}/my-upload-key.jks"
-            keytool -changealias -keystore "${{ github.workspace }}/my-upload-key.jks" \
-              -alias androiddebugkey -destalias upload \
-              -storepass android -keypass android
-            echo "mode=repo-fallback" >> "$GITHUB_OUTPUT"
+            mkdir -p ~/.halo-ci-keystore
+            if [ ! -f ~/.halo-ci-keystore/my-upload-key.jks ]; then
+              echo "::warning::KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD secrets not configured; generating cached fallback upload keystore for release signing."
+              if [ -f debug.keystore.base64 ] && [ -f debug.keystore ]; then
+                cp debug.keystore ~/.halo-ci-keystore/my-upload-key.jks
+                keytool -changealias -keystore ~/.halo-ci-keystore/my-upload-key.jks \
+                  -alias androiddebugkey -destalias upload \
+                  -storepass android -keypass android
+              else
+                keytool -genkeypair -v -keystore ~/.halo-ci-keystore/my-upload-key.jks \
+                  -storepass android -alias upload -keypass android \
+                  -keyalg RSA -keysize 2048 -validity 10000 \
+                  -dname "CN=Halo Companion CI,O=Halo Companion,C=US"
+              fi
+            else
+              echo "Using cached fallback upload keystore for consistent APK signing."
+            fi
+            cp ~/.halo-ci-keystore/my-upload-key.jks "${{ github.workspace }}/my-upload-key.jks"
+            echo "mode=fallback" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Run Unit Tests
