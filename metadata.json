@@ -1,0 +1,6 @@
+{
+  "name": "Halo Companion",
+  "description": "Independent, privacy-first Bluetooth Low Energy companion app for the NoiseFit Halo smartwatch with real GATT discovery, local health logging, and watch face studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

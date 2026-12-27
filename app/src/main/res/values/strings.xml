@@ -1,0 +1,33 @@
+<resources>
+    <string name="app_name">Halo Companion</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_faces">Watch Faces</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_health">Health</string>
+    <string name="nav_device">Device</string>
+
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_scanning">Scanning…</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_discovering">Discovering GATT…</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_error">Connection Error</string>
+
+    <string name="action_scan">Scan for Watch</string>
+    <string name="action_stop_scan">Stop Scan</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_sync">Sync Now</string>
+    <string name="action_grant_permissions">Allow Permissions</string>
+    <string name="action_enable_bluetooth">Enable Bluetooth</string>
+    <string name="action_export_gatt">Export GATT Report</string>
+
+    <string name="permission_ble_title">Nearby Devices Permission</string>
+    <string name="permission_ble_rationale">Halo Companion uses Bluetooth Low Energy strictly on your device to discover, pair, and read standard GATT telemetry from your NoiseFit Halo smartwatch. No location is tracked and zero data leaves your phone.</string>
+    <string name="permission_notifications_rationale">Notifications keep you informed about background watch sync status and disconnections.</string>
+
+    <string name="protocol_unverified_badge">Protocol Unverified</string>
+    <string name="protocol_verified_badge">Standard SIG</string>
+    <string name="protocol_vendor_badge">Vendor Service</string>
+    <string name="unsupported_metric_label">Not exposed by watch</string>
+</resources>
