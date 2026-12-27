@@ -2,13 +2,16 @@ name: Release Android APK
 
 on:
   push:
+    branches:
+      - main
+      - master
     tags:
       - 'v*.*.*'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Semantic version without v prefix (e.g., 1.0.1)'
-        required: true
+        description: 'Semantic version without v prefix (optional; defaults to VERSION file)'
+        required: false
         type: string
       prerelease:
         description: 'Mark release as pre-release'
@@ -19,6 +22,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-and-release:
     name: Build Signed Release APK & Publish
@@ -28,37 +35,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Accept Android SDK Licenses
-        shell: bash
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager || true)"
-          fi
-          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          fi
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
-
-      - name: Compute Version Name and Version Code
+      - name: Resolve Version & Check Existing Release
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
             RAW_VERSION="${{ inputs.version }}"
-          else
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
             RAW_VERSION="${GITHUB_REF_NAME}"
+          else
+            if [ ! -f VERSION ]; then
+              echo "::error::VERSION file not found at repository root."
+              exit 1
+            fi
+            RAW_VERSION="$(tr -d '[:space:]' < VERSION)"
           fi
 
           VERSION_NAME="${RAW_VERSION#v}"
@@ -75,12 +67,48 @@ jobs:
           VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           TAG_NAME="v${VERSION_NAME}"
 
+          SHOULD_RELEASE="true"
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref_type }}" = "branch" ]; then
+            if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+              echo "::notice::GitHub Release $TAG_NAME already exists. Bump VERSION (e.g., 1.0.1), push a tag, or run workflow_dispatch to publish a new APK release."
+              SHOULD_RELEASE="false"
+            fi
+          fi
+
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
-          echo "Resolved versionName=$VERSION_NAME, versionCode=$VERSION_CODE, tag=$TAG_NAME"
+          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Resolved versionName=$VERSION_NAME, versionCode=$VERSION_CODE, tag=$TAG_NAME, should_release=$SHOULD_RELEASE"
+
+      - name: Set up JDK 21
+        if: steps.version.outputs.should_release == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Accept Android SDK Licenses
+        if: steps.version.outputs.should_release == 'true'
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Setup Gradle
+        if: steps.version.outputs.should_release == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare Keystores
+        if: steps.version.outputs.should_release == 'true'
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -105,9 +133,11 @@ jobs:
           fi
 
       - name: Run Unit Tests
+        if: steps.version.outputs.should_release == 'true'
         run: gradle :app:testDebugUnitTest --no-daemon
 
       - name: Build Signed Release APK
+        if: steps.version.outputs.should_release == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ steps.keystore.outputs.mode == 'custom' && secrets.STORE_PASSWORD || 'android' }}
@@ -122,6 +152,7 @@ jobs:
             -PgithubRepo="$GITHUB_REPOSITORY"
 
       - name: Prepare Versioned Release Assets
+        if: steps.version.outputs.should_release == 'true'
         id: assets
         shell: bash
         run: |
@@ -139,13 +170,15 @@ jobs:
           echo "sha256=$(cut -d' ' -f1 release-assets/${APK_NAME}.sha256)" >> "$GITHUB_OUTPUT"
 
       - name: Clean up Keystores
-        if: always()
+        if: always() && steps.version.outputs.should_release == 'true'
         run: rm -f "${{ github.workspace }}/my-upload-key.jks" "${{ github.workspace }}/debug.keystore"
 
       - name: Create GitHub Release
+        if: steps.version.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag_name }}
+          target_commitish: ${{ github.sha }}
           name: "Halo Companion v${{ steps.version.outputs.version_name }}"
           prerelease: ${{ (github.event_name == 'workflow_dispatch' && inputs.prerelease) || contains(steps.version.outputs.version_name, '-') }}
           generate_release_notes: true

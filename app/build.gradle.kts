@@ -17,11 +17,19 @@ android {
     minSdk = 24
     targetSdk = 37
 
+    val versionFileText = rootProject.file("VERSION")
+      .takeIf { it.exists() }
+      ?.readText()
+      ?.trim()
+      ?.removePrefix("v")
+      ?.takeIf { it.isNotEmpty() }
+
     val rawVersionName = (project.findProperty("appVersionName") as? String)
       ?.trim()
       ?.removePrefix("v")
       ?.takeIf { it.isNotEmpty() }
       ?: System.getenv("APP_VERSION_NAME")?.trim()?.removePrefix("v")?.takeIf { it.isNotEmpty() }
+      ?: versionFileText
       ?: "1.0.0"
 
     val semverParts = rawVersionName.substringBefore("-").split(".")

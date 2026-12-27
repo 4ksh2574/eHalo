@@ -88,9 +88,8 @@ Android requires every APK upgrade to be signed by the **exact same keystore cer
    - `KEY_PASSWORD`: your `upload` key password
 
 ### 3. Publishing a Release
-- Push a SemVer tag (`git tag v1.0.0 && git push origin v1.0.0`), **or**
-- Run **Actions → Release Android APK → Run workflow** and enter a version such as `1.0.0`.
-- The workflow runs unit tests, builds `HaloCompanion-v<version>.apk` + `.sha256`, and publishes them to **GitHub Releases**.
+- **Automatic on push to `main`/`master`:** Update the root `VERSION` file (e.g., `1.0.0`, `1.0.1`) and push. If `v<VERSION>` does not yet exist on GitHub Releases, **Release Android APK** automatically runs tests, builds `HaloCompanion-v<version>.apk` + `.sha256`, and publishes the release.
+- **Or by tag / manual dispatch:** Push a SemVer tag (`git tag v1.0.1 && git push origin v1.0.1`) or run **Actions → Release Android APK → Run workflow**.
 
 ### 4. In-App Update Notifications
 - On launch (when enabled) or via **Device → App Version & Updates → Check Updates**, the app queries `https://api.github.com/repos/<owner>/<repo>/releases/latest` (zero personal health data is ever sent).
