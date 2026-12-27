@@ -3,8 +3,7 @@ name: Release Android APK
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+      - 'v*.*.*'
   workflow_dispatch:
     inputs:
       version:
@@ -35,8 +34,17 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept SDK Licenses
+        shell: bash
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Compute Version Name and Version Code
         id: version
@@ -67,19 +75,24 @@ jobs:
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "Resolved versionName=$VERSION_NAME, versionCode=$VERSION_CODE, tag=$TAG_NAME"
 
-      - name: Decode Release Keystore
+      - name: Decode Keystores
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Missing KEYSTORE_BASE64 repository secret. All releases must use the same upload keystore so newer versions can upgrade older installations."
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing KEYSTORE_BASE64, STORE_PASSWORD, or KEY_PASSWORD repository secrets. Add them in Settings -> Secrets and variables -> Actions so all release APKs share the same signing certificate."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
-          chmod +x ./gradlew
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "${{ github.workspace }}/my-upload-key.jks"
 
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: gradle :app:testDebugUnitTest --no-daemon
 
       - name: Build Signed Release APK
         env:
@@ -90,11 +103,7 @@ jobs:
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Missing STORE_PASSWORD or KEY_PASSWORD repository secrets."
-            exit 1
-          fi
-          ./gradlew :app:assembleRelease \
+          gradle :app:assembleRelease --no-daemon \
             -PappVersionName="$APP_VERSION_NAME" \
             -PappVersionCode="$APP_VERSION_CODE" \
             -PgithubRepo="$GITHUB_REPOSITORY"
@@ -116,16 +125,16 @@ jobs:
           echo "sha_path=release-assets/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
           echo "sha256=$(cut -d' ' -f1 release-assets/${APK_NAME}.sha256)" >> "$GITHUB_OUTPUT"
 
-      - name: Clean up Keystore
+      - name: Clean up Keystores
         if: always()
-        run: rm -f "${{ github.workspace }}/my-upload-key.jks"
+        run: rm -f "${{ github.workspace }}/my-upload-key.jks" "${{ github.workspace }}/debug.keystore"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag_name }}
           name: "Halo Companion v${{ steps.version.outputs.version_name }}"
-          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || contains(steps.version.outputs.version_name, '-') }}
+          prerelease: ${{ (github.event_name == 'workflow_dispatch' && inputs.prerelease) || contains(steps.version.outputs.version_name, '-') }}
           generate_release_notes: true
           body: |
             ### Halo Companion `v${{ steps.version.outputs.version_name }}` (versionCode `${{ steps.version.outputs.version_code }}`)
